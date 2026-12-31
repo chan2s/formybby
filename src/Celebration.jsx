@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Fireworks } from 'fireworks-js';
 import { gsap } from 'gsap';
+import FireworksShow from './fireworks/FireworksShow.js';
 
 const LetterModal = lazy(() => import('./components/LetterModal.jsx'));
 
@@ -27,11 +27,11 @@ export default function Celebration() {
   const fireworksHost = useRef(null);
   const fireworksRef = useRef(null);
   const soundContext = useRef(null);
-  const sequenceTimers = useRef([]);
+  const celebrationTimer = useRef(0);
   const [soundOn, setSoundOn] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
   const [letterOpen, setLetterOpen] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [stars] = useState(() => Array.from({ length: STAR_COUNT }, (_, i) => ({
     id: i,
     left: `${(i * 47.31 + (i % 5) * 9.7) % 100}%`,
@@ -42,44 +42,7 @@ export default function Celebration() {
   })), []);
 
   const burst = useCallback((count = 1, grand = false) => {
-    const instance = fireworksRef.current;
-    if (!instance) return;
-    if (grand) {
-      const previous = instance.currentOptions;
-      instance.updateOptions({
-        intensity: 55,
-        rocketsPoint: { min: 15, max: 85 },
-        explosion: 8,
-        particles: 105,
-        brightness: { min: 58, max: 88 },
-      });
-      instance.launch(count);
-      const timer = window.setTimeout(() => {
-        instance.updateOptions({
-          intensity: 20,
-          explosion: previous.explosion,
-          particles: previous.particles,
-          brightness: previous.brightness,
-          rocketsPoint: previous.rocketsPoint,
-        });
-      }, 1900);
-      sequenceTimers.current.push(timer);
-    } else {
-      const previous = instance.currentOptions;
-      const palettes = [
-        { hue: { min: 34, max: 58 }, explosion: 4, particles: 46 },
-        { hue: { min: 188, max: 224 }, explosion: 6, particles: 66 },
-        { hue: { min: 264, max: 302 }, explosion: 5, particles: 56 },
-        { hue: { min: 326, max: 352 }, explosion: 5, particles: 54 },
-      ];
-      const palette = palettes[Math.floor(Math.random() * palettes.length)];
-      instance.updateOptions(palette);
-      instance.launch(count);
-      const timer = window.setTimeout(() => {
-        instance.updateOptions({ hue: previous.hue, explosion: previous.explosion, particles: previous.particles });
-      }, 1650);
-      sequenceTimers.current.push(timer);
-    }
+    fireworksRef.current?.launchRandom({ count, grand });
     if (soundOn) {
       try {
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -93,8 +56,10 @@ export default function Celebration() {
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReducedMotion(query.matches);
-    update();
+    const update = () => {
+      setReducedMotion(query.matches);
+      fireworksRef.current?.setReducedMotion(query.matches);
+    };
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
@@ -104,54 +69,25 @@ export default function Celebration() {
     const lowPower = window.matchMedia('(max-width: 700px)').matches
       || (navigator.deviceMemory && navigator.deviceMemory <= 4)
       || Boolean(navigator.connection?.saveData);
-    const fireworks = new Fireworks(fireworksHost.current, {
-      autoresize: true,
-      opacity: 0.28,
-      acceleration: 1.04,
-      friction: 0.96,
-      gravity: 1.45,
-      particles: lowPower ? 34 : 68,
-      traceLength: 4,
-      traceSpeed: 10,
-      explosion: lowPower ? 4 : 6,
-      intensity: reducedMotion ? 6 : 20,
-      flickering: 45,
-      lineStyle: 'round',
-      lineWidth: { explosion: { min: 1, max: 3 }, trace: { min: 1, max: 2 } },
-      hue: { min: 0, max: 360 },
-      delay: { min: 28, max: 58 },
-      rocketsPoint: { min: 8, max: 92 },
-      brightness: { min: 45, max: 80 },
-      decay: { min: 0.012, max: 0.025 },
-      boundaries: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight, debug: false },
-      sound: { enabled: false },
-    });
-    fireworksRef.current = fireworks;
-    fireworks.start();
-    const initial = window.setTimeout(() => fireworks.launch(lowPower ? 2 : 3), 650);
-    const resizeCanvas = () => {
-      const bounds = fireworksHost.current?.getBoundingClientRect();
-      if (!bounds) return;
-      const width = Math.max(1, Math.round(bounds.width));
-      const height = Math.max(1, Math.round(bounds.height));
-      fireworks.updateSize({ width, height });
-      fireworks.updateBoundaries({ x: 0, y: 0, width, height });
-    };
-    const resizeObserver = new ResizeObserver(resizeCanvas);
-    resizeObserver.observe(fireworksHost.current);
-    const cadence = reducedMotion ? null : window.setInterval(() => {
-      if (document.visibilityState === 'visible' && Math.random() > 0.22) fireworks.launch(1 + Math.floor(Math.random() * 2));
-    }, 1700);
+    let fireworks = null;
+    try {
+      fireworks = new FireworksShow(fireworksHost.current, { reducedMotion, lowPower });
+      fireworksRef.current = fireworks;
+      fireworks.start();
+    } catch (error) {
+      fireworks?.stop();
+      fireworksRef.current = null;
+      console.warn('Fireworks could not start; the celebration background remains available.', error);
+    }
     return () => {
-      window.clearTimeout(initial);
-      if (cadence !== null) window.clearInterval(cadence);
-      resizeObserver.disconnect();
-      sequenceTimers.current.forEach(window.clearTimeout);
-      sequenceTimers.current = [];
-      fireworks.stop(true);
+      fireworks?.stop();
       fireworksRef.current = null;
     };
-  }, [reducedMotion]);
+    // The renderer applies live motion preference changes through setReducedMotion.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(celebrationTimer.current), []);
 
   useEffect(() => () => {
     if (soundContext.current && soundContext.current.state !== 'closed') soundContext.current.close();
@@ -179,14 +115,19 @@ export default function Celebration() {
   const celebrateAgain = () => {
     if (celebrating) return;
     setCelebrating(true);
-    burst(5, true);
-    const schedule = [350, 850, 1450, 2150, 2900];
-    schedule.forEach((delay, index) => {
-      const timer = window.setTimeout(() => burst(index === 4 ? 4 : 2 + (index % 2), index === 4), delay);
-      sequenceTimers.current.push(timer);
-    });
-    const finish = window.setTimeout(() => setCelebrating(false), 3900);
-    sequenceTimers.current.push(finish);
+    fireworksRef.current?.finale();
+    if (soundOn) {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          soundContext.current ??= new AudioContextClass();
+          if (soundContext.current.state === 'suspended') soundContext.current.resume();
+          makeChime(soundContext.current);
+        }
+      } catch { /* Audio is optional; the finale continues without it. */ }
+    }
+    window.clearTimeout(celebrationTimer.current);
+    celebrationTimer.current = window.setTimeout(() => setCelebrating(false), reducedMotion ? 900 : 3600);
   };
 
   const handleCelebrationTap = (event) => {
@@ -213,7 +154,7 @@ export default function Celebration() {
 
         <section className="content" aria-label="New Year 2027 celebration">
           <div className="halo" aria-hidden="true" />
-          <div className="eyebrow"><span /> A NEW CHAPTER BEGINS <span /></div>
+          {/* <div className="eyebrow"><span /> A NEW CHAPTER BEGINS <span /></div> */}
           <h1 className="title">
             <span className="title-line">HAPPY NEW YEAR</span>
             <span className="title-line title-line--baby">BABY<span className="exclamation">!!</span></span>
