@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Fireworks } from 'fireworks-js';
 import { gsap } from 'gsap';
+
+const LetterModal = lazy(() => import('./components/LetterModal.jsx'));
 
 const STAR_COUNT = 72;
 
@@ -28,6 +30,7 @@ export default function Celebration() {
   const sequenceTimers = useRef([]);
   const [soundOn, setSoundOn] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
+  const [letterOpen, setLetterOpen] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [stars] = useState(() => Array.from({ length: STAR_COUNT }, (_, i) => ({
     id: i,
@@ -98,14 +101,16 @@ export default function Celebration() {
 
   useEffect(() => {
     if (!fireworksHost.current) return undefined;
-    const lowPower = window.matchMedia('(max-width: 700px)').matches;
+    const lowPower = window.matchMedia('(max-width: 700px)').matches
+      || (navigator.deviceMemory && navigator.deviceMemory <= 4)
+      || Boolean(navigator.connection?.saveData);
     const fireworks = new Fireworks(fireworksHost.current, {
       autoresize: true,
       opacity: 0.28,
       acceleration: 1.04,
       friction: 0.96,
       gravity: 1.45,
-      particles: lowPower ? 42 : 68,
+      particles: lowPower ? 34 : 68,
       traceLength: 4,
       traceSpeed: 10,
       explosion: lowPower ? 4 : 6,
@@ -124,12 +129,23 @@ export default function Celebration() {
     fireworksRef.current = fireworks;
     fireworks.start();
     const initial = window.setTimeout(() => fireworks.launch(lowPower ? 2 : 3), 650);
+    const resizeCanvas = () => {
+      const bounds = fireworksHost.current?.getBoundingClientRect();
+      if (!bounds) return;
+      const width = Math.max(1, Math.round(bounds.width));
+      const height = Math.max(1, Math.round(bounds.height));
+      fireworks.updateSize({ width, height });
+      fireworks.updateBoundaries({ x: 0, y: 0, width, height });
+    };
+    const resizeObserver = new ResizeObserver(resizeCanvas);
+    resizeObserver.observe(fireworksHost.current);
     const cadence = reducedMotion ? null : window.setInterval(() => {
       if (document.visibilityState === 'visible' && Math.random() > 0.22) fireworks.launch(1 + Math.floor(Math.random() * 2));
     }, 1700);
     return () => {
       window.clearTimeout(initial);
       if (cadence !== null) window.clearInterval(cadence);
+      resizeObserver.disconnect();
       sequenceTimers.current.forEach(window.clearTimeout);
       sequenceTimers.current = [];
       fireworks.stop(true);
@@ -174,7 +190,7 @@ export default function Celebration() {
   };
 
   const handleCelebrationTap = (event) => {
-    if (event.target.closest('.celebrate-button')) return;
+    if (event.target.closest('button')) return;
     const instance = fireworksRef.current;
     if (!instance) return;
     // Keep the default autonomous launches while letting a tap add a small flourish.
@@ -182,41 +198,52 @@ export default function Celebration() {
   };
 
   return (
-    <main className="celebration" onPointerDown={handleCelebrationTap}>
-      <div className="night-sky" aria-hidden="true" />
-      <div className="starfield" aria-hidden="true">
-        {stars.map((star) => <i key={star.id} style={{ left: star.left, top: star.top, animationDelay: star.delay, animationDuration: star.duration, width: star.size, height: star.size }} />)}
-      </div>
-      <div className="particle-drift" aria-hidden="true"><span /><span /><span /><span /><span /><span /><span /></div>
-      <div className="fireworks-layer" ref={fireworksHost} aria-hidden="true" />
-      <div className="vignette" aria-hidden="true" />
-
-      <div className="corner-note corner-note--left">A LITTLE MAGIC<br />FOR YOUR NEW YEAR</div>
-      <div className="corner-note corner-note--right"><span className="status-dot" /> MIDNIGHT · 2027</div>
-
-      <section className="content" aria-label="New Year 2027 celebration">
-        <div className="halo" aria-hidden="true" />
-        <div className="eyebrow"><span /> A NEW CHAPTER BEGINS <span /></div>
-        <h1 className="title">
-          <span className="title-line">HAPPY NEW YEAR</span>
-          <span className="title-line title-line--baby">BABY<span className="exclamation">!!</span></span>
-        </h1>
-        <div className="year-wrap"><span className="year-rule" /><div className="year">2027</div><span className="year-rule" /></div>
-        <p className="message">May this year bring new beginnings,<br className="desktop-break" /> endless possibilities, and unforgettable memories.</p>
-        <div className="actions">
-          <button className={`celebrate-button${celebrating ? ' is-celebrating' : ''}`} onClick={celebrateAgain} disabled={celebrating}>
-            <span className="button-spark" aria-hidden="true">✳</span>
-            <span>{celebrating ? 'MAKE A WISH' : 'CELEBRATE AGAIN'}</span>
-            <span className="button-arrow" aria-hidden="true">↗</span>
-          </button>
-          <button className={`sound-button${soundOn ? ' sound-button--on' : ''}`} onClick={() => setSoundOn((value) => !value)} aria-pressed={soundOn} aria-label={soundOn ? 'Turn celebration sound off' : 'Turn celebration sound on'}>
-            <span className="sound-icon" aria-hidden="true">{soundOn ? '♫' : '♪'}</span>
-            <span>SOUND {soundOn ? 'ON' : 'OFF'}</span>
-          </button>
+    <>
+      <main className="celebration" onPointerDown={handleCelebrationTap}>
+        <div className="night-sky" aria-hidden="true" />
+        <div className="starfield" aria-hidden="true">
+          {stars.map((star) => <i key={star.id} style={{ left: star.left, top: star.top, animationDelay: star.delay, animationDuration: star.duration, width: star.size, height: star.size }} />)}
         </div>
-      </section>
+        <div className="particle-drift" aria-hidden="true"><span /><span /><span /><span /><span /><span /><span /></div>
+        <div className="fireworks-layer" ref={fireworksHost} aria-hidden="true" />
+        <div className="vignette" aria-hidden="true" />
 
-      <footer className="footer"><span>MADE OF WISHES &amp; WONDER</span><span className="footer-star">✦</span><span>HERE’S TO EVERYTHING AHEAD</span></footer>
-    </main>
+        <div className="corner-note corner-note--left">A LITTLE MAGIC<br />FOR YOUR NEW YEAR</div>
+        <div className="corner-note corner-note--right"><span className="status-dot" /> MIDNIGHT · 2027</div>
+
+        <section className="content" aria-label="New Year 2027 celebration">
+          <div className="halo" aria-hidden="true" />
+          <div className="eyebrow"><span /> A NEW CHAPTER BEGINS <span /></div>
+          <h1 className="title">
+            <span className="title-line">HAPPY NEW YEAR</span>
+            <span className="title-line title-line--baby">BABY<span className="exclamation">!!</span></span>
+          </h1>
+          {/* <div className="year-wrap"><span className="year-rule" /><div className="year">2027</div><span className="year-rule" /></div> */}
+          {/* <p className="message">May this year bring new beginnings,<br className="desktop-break" /> endless possibilities, and unforgettable memories.</p> */}
+          <div className="actions">
+            <button className={`celebrate-button${celebrating ? ' is-celebrating' : ''}`} onClick={celebrateAgain} disabled={celebrating}>
+              <span className="button-spark" aria-hidden="true">✳</span>
+              <span>{celebrating ? 'MAKE A WISH' : 'CELEBRATE AGAIN'}</span>
+              <span className="button-arrow" aria-hidden="true">↗</span>
+            </button>
+            <button className="letter-button" onClick={() => setLetterOpen(true)} aria-haspopup="dialog" aria-label="View my letter">
+              <svg aria-hidden="true" viewBox="0 0 20 16" fill="none">
+                <path d="M1.25 2.25c0-.55.45-1 1-1h15.5c.55 0 1 .45 1 1v11.5c0 .55-.45 1-1 1H2.25c-.55 0-1-.45-1-1V2.25Z" stroke="currentColor" strokeWidth="1.1" />
+                <path d="m2 2 8 6.5L18 2" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
+                <path d="M10 13.25c-2.1-1.4-3-2.25-3-3.2 0-1.35 1.8-1.75 3-.45 1.2-1.3 3-.9 3 .45 0 .95-.9 1.8-3 3.2Z" fill="currentColor" />
+              </svg>
+              <span>VIEW MY LETTER</span>
+            </button>
+            <button className={`sound-button${soundOn ? ' sound-button--on' : ''}`} onClick={() => setSoundOn((value) => !value)} aria-pressed={soundOn} aria-label={soundOn ? 'Turn celebration sound off' : 'Turn celebration sound on'}>
+              <span className="sound-icon" aria-hidden="true">{soundOn ? '♫' : '♪'}</span>
+              <span>SOUND {soundOn ? 'ON' : 'OFF'}</span>
+            </button>
+          </div>
+        </section>
+
+        <footer className="footer"><span>MADE OF WISHES &amp; WONDER</span><span className="footer-star">✦</span><span>HERE’S TO EVERYTHING AHEAD</span></footer>
+      </main>
+      {letterOpen && <Suspense fallback={<div className="letter-loading" role="status">Opening your letter…</div>}><LetterModal onRequestClose={() => setLetterOpen(false)} /></Suspense>}
+    </>
   );
 }

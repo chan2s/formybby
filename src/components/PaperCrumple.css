@@ -1,0 +1,67 @@
+.paper-crumple {
+  position: relative;
+  width: min(100%, 420px);
+  height: auto;
+  aspect-ratio: 404 / 570;
+  overflow: visible;
+  flex: none;
+  perspective: 1100px;
+  touch-action: none;
+}
+.paper-crumple-canvas,
+.paper-crumple-fallback,
+.paper-crumple-hit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.paper-crumple-canvas {
+  z-index: 0;
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 15px 28px rgba(0, 0, 0, .3));
+}
+.paper-crumple-fallback {
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  inset: auto;
+  display: block;
+  width: var(--pc-image-width, 100%);
+  height: var(--pc-image-height, 100%);
+  object-fit: cover;
+  box-shadow: 0 15px 28px rgba(0, 0, 0, .3);
+}
+.paper-crumple-hit {
+  z-index: 3;
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.paper-crumple-hit[data-held='true'] { cursor: grabbing; }
+.paper-crumple-hit:focus-visible { outline: 2px solid #bd9658; outline-offset: 3px; }
+.paper-crumple-hit:disabled { cursor: wait; }
+.paper-crumple-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 700px) {
+  .paper-crumple,
+  .paper-crumple-hit { touch-action: pan-y; }
+}
